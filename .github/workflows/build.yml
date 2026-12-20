@@ -1,0 +1,428 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+      - name: Bikin project
+        run: |
+          mkdir -p app/src/main/res/drawable app/src/main/java/com/reyz/launcher
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = "ReyzLauncher"
+          include ':app'
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' apply false }
+          EOF
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2g
+          android.useAndroidX=true
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' }
+          android {
+            namespace 'com.reyz.launcher'
+            compileSdk 34
+            defaultConfig {
+              applicationId 'com.reyz.launcher'
+              minSdk 21
+              targetSdk 34
+              versionCode 1
+              versionName '1.0'
+            }
+            compileOptions {
+              sourceCompatibility JavaVersion.VERSION_17
+              targetCompatibility JavaVersion.VERSION_17
+            }
+          }
+          dependencies {
+            implementation 'androidx.viewpager:viewpager:1.0.0'
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES"/>
+            <queries>
+              <intent>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+              </intent>
+              <intent>
+                <action android:name="android.intent.action.DIAL"/>
+              </intent>
+              <intent>
+                <action android:name="android.intent.action.VIEW"/>
+                <data android:scheme="sms"/>
+              </intent>
+              <intent>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https"/>
+              </intent>
+              <intent>
+                <action android:name="android.media.action.IMAGE_CAPTURE"/>
+              </intent>
+            </queries>
+            <application
+                android:label="Reyz Launcher"
+                android:icon="@drawable/ic_launcher"
+                android:theme="@android:style/Theme.DeviceDefault.Wallpaper.NoTitleBar">
+              <activity android:name=".MainActivity" android:exported="true"
+                  android:launchMode="singleTask"
+                  android:stateNotNeeded="true"
+                  android:screenOrientation="portrait"
+                  android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.HOME"/>
+                  <category android:name="android.intent.category.DEFAULT"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > app/src/main/res/drawable/ic_launcher.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+            <path android:fillColor="#1C1C1E"
+                android:pathData="M24,0h60a24,24 0 0 1 24,24v60a24,24 0 0 1 -24,24h-60a24,24 0 0 1 -24,-24v-60a24,24 0 0 1 24,-24z"/>
+            <path android:fillColor="#0A84FF"
+                android:pathData="M27,22h14a5,5 0 0 1 5,5v14a5,5 0 0 1 -5,5h-14a5,5 0 0 1 -5,-5v-14a5,5 0 0 1 5,-5z"/>
+            <path android:fillColor="#30D158"
+                android:pathData="M67,22h14a5,5 0 0 1 5,5v14a5,5 0 0 1 -5,5h-14a5,5 0 0 1 -5,-5v-14a5,5 0 0 1 5,-5z"/>
+            <path android:fillColor="#FF9F0A"
+                android:pathData="M27,62h14a5,5 0 0 1 5,5v14a5,5 0 0 1 -5,5h-14a5,5 0 0 1 -5,-5v-14a5,5 0 0 1 5,-5z"/>
+            <path android:fillColor="#FF453A"
+                android:pathData="M67,62h14a5,5 0 0 1 5,5v14a5,5 0 0 1 -5,5h-14a5,5 0 0 1 -5,-5v-14a5,5 0 0 1 5,-5z"/>
+          </vector>
+          EOF
+          cat > app/src/main/java/com/reyz/launcher/MainActivity.java <<'EOF'
+          package com.reyz.launcher;
+
+          import android.app.Activity;
+          import android.app.ActivityOptions;
+          import android.app.AlertDialog;
+          import android.content.BroadcastReceiver;
+          import android.content.Context;
+          import android.content.DialogInterface;
+          import android.content.Intent;
+          import android.content.IntentFilter;
+          import android.content.pm.PackageManager;
+          import android.content.pm.ResolveInfo;
+          import android.graphics.Bitmap;
+          import android.graphics.Canvas;
+          import android.graphics.Color;
+          import android.graphics.Outline;
+          import android.graphics.drawable.AdaptiveIconDrawable;
+          import android.graphics.drawable.Drawable;
+          import android.graphics.drawable.GradientDrawable;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.provider.MediaStore;
+          import android.provider.Settings;
+          import android.text.TextUtils;
+          import android.view.Gravity;
+          import android.view.MotionEvent;
+          import android.view.View;
+          import android.view.ViewGroup;
+          import android.view.ViewOutlineProvider;
+          import android.view.WindowInsets;
+          import android.widget.GridLayout;
+          import android.widget.ImageView;
+          import android.widget.LinearLayout;
+          import android.widget.TextView;
+          import androidx.viewpager.widget.PagerAdapter;
+          import androidx.viewpager.widget.ViewPager;
+          import java.util.ArrayList;
+          import java.util.Collections;
+          import java.util.Comparator;
+          import java.util.HashSet;
+          import java.util.List;
+          import java.util.Set;
+
+          public class MainActivity extends Activity {
+            static class App { String label, pkg; Bitmap icon; }
+
+            ViewPager pager;
+            LinearLayout root, dots, dock;
+            final List<App> apps = new ArrayList<App>();
+            final List<App> dockApps = new ArrayList<App>();
+            final Handler h = new Handler(Looper.getMainLooper());
+            int cols = 4, rows = 5, iconPx, pagerH;
+            BroadcastReceiver rcv;
+
+            int dp(float v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
+
+            @Override protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              getWindow().setStatusBarColor(Color.TRANSPARENT);
+              getWindow().setNavigationBarColor(Color.TRANSPARENT);
+              getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                  | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+              iconPx = dp(60);
+
+              root = new LinearLayout(this);
+              root.setOrientation(LinearLayout.VERTICAL);
+              root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                public WindowInsets onApplyWindowInsets(View v, WindowInsets i) {
+                  v.setPadding(0, i.getSystemWindowInsetTop(), 0, i.getSystemWindowInsetBottom());
+                  return i;
+                }
+              });
+              pager = new ViewPager(this);
+              root.addView(pager, new LinearLayout.LayoutParams(-1, 0, 1));
+              dots = new LinearLayout(this);
+              dots.setGravity(Gravity.CENTER);
+              root.addView(dots, new LinearLayout.LayoutParams(-1, dp(26)));
+              dock = new LinearLayout(this);
+              dock.setGravity(Gravity.CENTER);
+              dock.setPadding(dp(6), 0, dp(6), 0);
+              GradientDrawable dg = new GradientDrawable();
+              dg.setColor(0x4DFFFFFF);
+              dg.setCornerRadius(dp(32));
+              dock.setBackground(dg);
+              LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(-1, dp(88));
+              dl.setMargins(dp(12), 0, dp(12), dp(8));
+              root.addView(dock, dl);
+              setContentView(root);
+
+              pager.addOnPageChangeListener(new ViewPager.SimpleOnPageChangeListener() {
+                @Override public void onPageSelected(int p) { drawDots(p); }
+              });
+              rcv = new BroadcastReceiver() {
+                public void onReceive(Context c, Intent i) { load(); }
+              };
+              IntentFilter f = new IntentFilter();
+              f.addAction(Intent.ACTION_PACKAGE_ADDED);
+              f.addAction(Intent.ACTION_PACKAGE_REMOVED);
+              f.addDataScheme("package");
+              registerReceiver(rcv, f);
+
+              pager.post(new Runnable() {
+                public void run() {
+                  pagerH = pager.getHeight();
+                  rows = Math.max(3, pagerH / dp(100));
+                  pager.setAdapter(new PA());
+                  load();
+                }
+              });
+            }
+
+            class PA extends PagerAdapter {
+              public int getCount() { return Math.max(1, (apps.size() + cols * rows - 1) / (cols * rows)); }
+              public boolean isViewFromObject(View v, Object o) { return v == o; }
+              public Object instantiateItem(ViewGroup c, int pos) { GridLayout g = page(pos); c.addView(g); return g; }
+              public void destroyItem(ViewGroup c, int pos, Object o) { c.removeView((View) o); }
+              public int getItemPosition(Object o) { return POSITION_NONE; }
+            }
+
+            GridLayout page(int pos) {
+              GridLayout g = new GridLayout(this);
+              g.setColumnCount(cols);
+              g.setRowCount(rows);
+              int per = cols * rows;
+              int w = getResources().getDisplayMetrics().widthPixels / cols;
+              int hh = Math.max(dp(80), pagerH / rows);
+              for (int i = pos * per; i < Math.min(apps.size(), (pos + 1) * per); i++) {
+                GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
+                lp.width = w;
+                lp.height = hh;
+                g.addView(cell(apps.get(i), true), lp);
+              }
+              return g;
+            }
+
+            View cell(final App a, boolean label) {
+              final LinearLayout c = new LinearLayout(this);
+              c.setOrientation(LinearLayout.VERTICAL);
+              c.setGravity(Gravity.CENTER);
+              ImageView iv = new ImageView(this);
+              iv.setImageBitmap(a.icon);
+              iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+              iv.setOutlineProvider(new ViewOutlineProvider() {
+                public void getOutline(View v, Outline o) {
+                  o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), v.getWidth() * 0.225f);
+                }
+              });
+              iv.setClipToOutline(true);
+              c.addView(iv, new LinearLayout.LayoutParams(iconPx, iconPx));
+              if (label) {
+                TextView t = new TextView(this);
+                t.setText(a.label);
+                t.setTextColor(Color.WHITE);
+                t.setTextSize(11);
+                t.setSingleLine(true);
+                t.setEllipsize(TextUtils.TruncateAt.END);
+                t.setGravity(Gravity.CENTER);
+                t.setShadowLayer(4, 0, 1, 0x99000000);
+                t.setPadding(dp(4), dp(5), dp(4), 0);
+                c.addView(t, new LinearLayout.LayoutParams(-1, -2));
+              }
+              c.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { launch(a.pkg, c); }
+              });
+              c.setOnLongClickListener(new View.OnLongClickListener() {
+                public boolean onLongClick(View v) { menu(a); return true; }
+              });
+              c.setOnTouchListener(new View.OnTouchListener() {
+                public boolean onTouch(View v, MotionEvent e) {
+                  int ac = e.getAction();
+                  if (ac == MotionEvent.ACTION_DOWN) v.animate().scaleX(0.9f).scaleY(0.9f).setDuration(80).start();
+                  else if (ac == MotionEvent.ACTION_UP || ac == MotionEvent.ACTION_CANCEL)
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+                  return false;
+                }
+              });
+              return c;
+            }
+
+            void launch(String pkg, View v) {
+              Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+              if (i == null) return;
+              i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+              try {
+                startActivity(i, ActivityOptions.makeScaleUpAnimation(v, 0, 0, v.getWidth(), v.getHeight()).toBundle());
+              } catch (Exception e) {}
+            }
+
+            void menu(final App a) {
+              new AlertDialog.Builder(this).setTitle(a.label)
+                  .setItems(new String[]{"Info aplikasi", "Copot pemasangan"}, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                      try {
+                        if (w == 0) startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.pkg)));
+                        else startActivity(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + a.pkg)));
+                      } catch (Exception e) {}
+                    }
+                  }).show();
+            }
+
+            void drawDots(int cur) {
+              dots.removeAllViews();
+              if (pager.getAdapter() == null) return;
+              int n = pager.getAdapter().getCount();
+              for (int i = 0; i < n; i++) {
+                View d = new View(this);
+                GradientDrawable g = new GradientDrawable();
+                g.setShape(GradientDrawable.OVAL);
+                g.setColor(i == cur ? 0xFFFFFFFF : 0x66FFFFFF);
+                d.setBackground(g);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(7), dp(7));
+                lp.setMargins(dp(4), 0, dp(4), 0);
+                dots.addView(d, lp);
+              }
+            }
+
+            Bitmap shape(Drawable d) {
+              int s = iconPx;
+              Bitmap bm = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888);
+              Canvas c = new Canvas(bm);
+              if (Build.VERSION.SDK_INT >= 26 && d instanceof AdaptiveIconDrawable) {
+                AdaptiveIconDrawable a = (AdaptiveIconDrawable) d;
+                int f = (int) (s * 1.5f), o = (s - f) / 2;
+                Drawable bg = a.getBackground(), fg = a.getForeground();
+                if (bg != null) { bg.setBounds(o, o, o + f, o + f); bg.draw(c); }
+                if (fg != null) { fg.setBounds(o, o, o + f, o + f); fg.draw(c); }
+              } else {
+                c.drawColor(0xFFF2F2F7);
+                int p = (int) (s * 0.12f);
+                d.setBounds(p, p, s - p, s - p);
+                d.draw(c);
+              }
+              return bm;
+            }
+
+            void load() {
+              new Thread(new Runnable() {
+                public void run() {
+                  PackageManager pm = getPackageManager();
+                  Intent m = new Intent(Intent.ACTION_MAIN);
+                  m.addCategory(Intent.CATEGORY_LAUNCHER);
+                  List<ResolveInfo> rs = pm.queryIntentActivities(m, 0);
+                  final List<App> all = new ArrayList<App>();
+                  Set<String> seen = new HashSet<String>();
+                  for (ResolveInfo r : rs) {
+                    String pk = r.activityInfo.packageName;
+                    if (pk.equals(getPackageName()) || !seen.add(pk)) continue;
+                    App a = new App();
+                    a.pkg = pk;
+                    a.label = r.loadLabel(pm).toString();
+                    a.icon = shape(r.loadIcon(pm));
+                    all.add(a);
+                  }
+                  Collections.sort(all, new Comparator<App>() {
+                    public int compare(App x, App y) { return x.label.compareToIgnoreCase(y.label); }
+                  });
+                  final List<App> dk = new ArrayList<App>();
+                  Intent[] di = {
+                    new Intent(Intent.ACTION_DIAL),
+                    new Intent(Intent.ACTION_VIEW, Uri.parse("sms:")),
+                    new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com")),
+                    new Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+                  };
+                  for (Intent it : di) {
+                    ResolveInfo ri = pm.resolveActivity(it, PackageManager.MATCH_DEFAULT_ONLY);
+                    if (ri == null || ri.activityInfo == null) continue;
+                    String pk = ri.activityInfo.packageName;
+                    for (App a : all) {
+                      if (a.pkg.equals(pk) && !dk.contains(a)) { dk.add(a); break; }
+                    }
+                  }
+                  for (App a : all) {
+                    if (dk.size() >= 4) break;
+                    if (!dk.contains(a)) dk.add(a);
+                  }
+                  all.removeAll(dk);
+                  h.post(new Runnable() { public void run() { apply(all, dk); } });
+                }
+              }).start();
+            }
+
+            void apply(List<App> all, List<App> dk) {
+              apps.clear(); apps.addAll(all);
+              dockApps.clear(); dockApps.addAll(dk);
+              dock.removeAllViews();
+              for (App a : dockApps) {
+                LinearLayout w = new LinearLayout(this);
+                w.setGravity(Gravity.CENTER);
+                w.addView(cell(a, false));
+                dock.addView(w, new LinearLayout.LayoutParams(0, -1, 1));
+              }
+              if (pager.getAdapter() != null) pager.getAdapter().notifyDataSetChanged();
+              drawDots(pager.getCurrentItem());
+            }
+
+            @Override protected void onNewIntent(Intent i) {
+              super.onNewIntent(i);
+              if (pager != null) pager.setCurrentItem(0, true);
+            }
+            @Override public void onBackPressed() {}
+            @Override protected void onDestroy() {
+              try { unregisterReceiver(rcv); } catch (Exception e) {}
+              super.onDestroy();
+            }
+          }
+          EOF
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Reyz-Launcher
+          path: app/build/outputs/apk/debug/*.apk
